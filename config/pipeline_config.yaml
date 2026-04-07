@@ -1,0 +1,106 @@
+# pipeline_config.yaml
+# ---------------------
+# Environment-specific configuration for sud-data-pipeline.
+# Override any value via environment variables (env vars take precedence).
+
+# ── Snowflake ──────────────────────────────────────────────────────────────
+snowflake:
+  account:    "${SNOWFLAKE_ACCOUNT}"
+  user:       "${SNOWFLAKE_USER}"
+  database:   "ENTERPRISE_DB"
+  role:       "DATA_PIPELINE_ROLE"
+  warehouses:
+    default:  "PIPELINE_WH"       # XS — general ingestion
+    claims:   "CLAIMS_WH"         # S  — Medicare/Medicaid ETL
+    cortex:   "CORTEX_WH"         # M  — AI/LLM workloads (Cortex)
+    reporting:"REPORTING_WH"      # XS — analytics queries
+  query_timeout_seconds: 600
+  max_retries: 3
+  retry_backoff: 2.0
+
+# ── Kafka (Confluent Cloud) ────────────────────────────────────────────────
+kafka:
+  bootstrap_servers: "${KAFKA_BOOTSTRAP_SERVERS}"
+  security_protocol: "SASL_SSL"
+  sasl_mechanism:    "PLAIN"
+  consumer_group:    "data-pipeline-cg"
+  auto_offset_reset: "earliest"
+  enable_auto_commit: false
+  batch_size:         500
+  flush_interval_seconds: 30
+  topics:
+    claims_raw:    { target_schema: "STAGING", target_table: "CLAIMS_RAW" }
+    member_events: { target_schema: "STAGING", target_table: "MEMBER_EVENTS" }
+    provider_feed: { target_schema: "STAGING", target_table: "PROVIDER_FEED" }
+
+# ── FHIR ──────────────────────────────────────────────────────────────────
+fhir:
+  base_url:   "${FHIR_BASE_URL}"
+  page_size:  100
+  timeout:    30
+  watermark_lookback_hours: 1
+  resources:
+    - Patient
+    - Claim
+    - Coverage
+    - Condition
+    - Observation
+
+# ── Claims ETL ────────────────────────────────────────────────────────────
+claims:
+  lookback_days: 1
+  batch_size: 10000
+  cms_programs:
+    - MEDICARE
+    - MEDICAID
+  hcc_model_year: 2024  # CMS-HCC V28
+
+# ── Cortex RAG ────────────────────────────────────────────────────────────
+cortex:
+  embed_model:    "e5-base-v2"
+  complete_model: "mistral-large"
+  vector_dim:     768
+  top_k:          5
+  chunk_size:     512
+  chunk_overlap:  64
+  vector_table:   "AI.DOCUMENT_EMBEDDINGS"
+  sources_table:  "AI.DOCUMENT_SOURCES"
+
+# ── Data Quality ──────────────────────────────────────────────────────────
+data_quality:
+  raise_on_fail:    true
+  persist_results:  true
+  audit_table:      "PIPELINE_AUDIT.DQ_RESULTS"
+  row_count_tolerance_pct: 0.01
+  freshness_max_age_hours: 24
+
+# ── Logging ───────────────────────────────────────────────────────────────
+logging:
+  level:        "INFO"   # DEBUG | INFO | WARNING | ERROR
+  format:       "json"
+  service_name: "sud-data-pipeline"
+
+# ── Environments ──────────────────────────────────────────────────────────
+environments:
+  development:
+    snowflake:
+      database: "DEV_DB"
+      role:     "DEV_PIPELINE_ROLE"
+    kafka:
+      consumer_group: "data-pipeline-cg-dev"
+    logging:
+      level: "DEBUG"
+
+  staging:
+    snowflake:
+      database: "STAGING_DB"
+      role:     "STAGING_PIPELINE_ROLE"
+    logging:
+      level: "INFO"
+
+  production:
+    snowflake:
+      database: "ENTERPRISE_DB"
+      role:     "DATA_PIPELINE_ROLE"
+    logging:
+      level: "WARNING"
